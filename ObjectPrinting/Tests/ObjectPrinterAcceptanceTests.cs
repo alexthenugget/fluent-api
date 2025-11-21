@@ -32,27 +32,20 @@ namespace ObjectPrinting.Tests
         [Test]
         public void Demo()
         {
-            printer
-                //1. Исключить из сериализации свойства определенного типа
+            var demoPrinter = printer
                 .ExcludingType<Guid>()
-                //2. Указать альтернативный способ сериализации для определенного типа
                 .Printing<int>().Using(val => $"{val} years old")
-                //3. Для числовых типов указать культуру
                 .Printing<double>(CultureInfo.GetCultureInfo("ru-RU"))
-                //4. Настроить сериализацию конкретного свойства
                 .Printing(p => p.Name).Using(name => $"Name: {name}")
-                //5. Настроить обрезание строковых свойств (метод должен быть виден только для строковых свойств)
                 .Printing(p => p.Name).Trim(3)
-                //6. Исключить из сериализации конкретного свойства
                 .ExcludingProperty(p => p.Age);
 
-
-            var s = printer.PrintToString(person);
+            var s = demoPrinter.PrintToString(person);
             Console.WriteLine(s);
-            //7. Синтаксический сахар в виде метода расширения, сериализующего по-умолчанию 
+
             var s1 = person.PrintToString();
             Console.WriteLine(s1);
-            //8. ...с конфигурированием
+            
             var s2 = person.PrintToString(c => c
                 .ExcludingType<int>()
                 .Printing(p => p.Name).Trim(1));
@@ -70,76 +63,77 @@ namespace ObjectPrinting.Tests
         [Test]
         public void Excludes_SpecificType()
         {
-            printer.ExcludingType<int>();
+            var config = printer.ExcludingType<int>();
 
-            var result = printer.PrintToString(person);
+            var result = config.PrintToString(person);
 
             result.Should().NotContain("Age =");
         }
         [Test]
         public void Excludes_SpecificProperty()
         {
-            printer.ExcludingProperty(p => p.Name);
+            var config = printer.ExcludingProperty(p => p.Name);
 
-            var result = printer.PrintToString(person);
+            var result = config.PrintToString(person);
 
             result.Should().NotContain("Name =");
         }
         [Test]
         public void Excludes_SpecificField()
         {
-            printer.ExcludingProperty(p => p.Nickname);
+            var config = printer.ExcludingProperty(p => p.Nickname);
 
-            var result = printer.PrintToString(person);
+            var result = config.PrintToString(person);
 
             result.Should().NotContain("Nickname =");
         }
         [Test]
         public void UsesCustomSerialization_ForType()
         {
-            printer.Printing<int>().Using(i => $"Int {i}");
+            var config = printer.Printing<int>().Using(i => $"Int {i}");
 
-            var result = printer.PrintToString(person);
+            var result = config.PrintToString(person);
 
             result.Should().Contain("Age = Int 19");
         }
         [Test]
         public void UsesCustomSerialization_ForSpecificProperty()
         {
-            printer.Printing(p => p.Age).Using(age => $"{age} years old");
+            var config = printer.Printing(p => p.Age).Using(age => $"{age} years old");
 
-            var result = printer.PrintToString(person);
+            var result = config.PrintToString(person);
 
             result.Should().Contain("Age = 19 years old");
         }
         [Test]
         public void UsesCustomSerialization_ForSpecificField()
         {
-            printer.Printing(p => p.Nickname).Using(n => $"User: {n}");
+            var config = printer.Printing(p => p.Nickname).Using(n => $"User: {n}");
 
-            var result = printer.PrintToString(person);
+            var result = config.PrintToString(person);
 
             result.Should().Contain("Nickname = User: AlexProj");
         }
         [Test]
         public void UsesCulture_ForType()
         {
-            printer.Printing<double>(CultureInfo.GetCultureInfo("en-US"));
+            var config = printer.Printing<double>(CultureInfo.GetCultureInfo("en-US"));
 
-            var result = printer.PrintToString(person);
+            var result = config.PrintToString(person);
 
             result.Should().Contain("Height = 173.5");
         }
         [Test]
         public void TrimesString_WhenConfigured()
         {
-            printer.Printing(p => p.Name).Trim(2);
+            var config = printer.Printing(p => p.Name).Trim(2);
 
-            var result = printer.PrintToString(person);
+            var result = config.PrintToString(person);
 
             result.Should().Contain("Name = Al")
                 .And.NotContain("Name = Alex");
         }
+        
         [Test]
         public void PrintsArray()
         {

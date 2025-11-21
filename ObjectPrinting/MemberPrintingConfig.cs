@@ -18,14 +18,8 @@ public class MemberPrintingConfig<TOwner, TType>
     {
         if (memberInfo == null)
         {
-            printingConfig.TypeSerializers[typeof(TType)] = serializer;
+            return printingConfig.AddTypeSerializer<TType>(serializer);
         }
-        else
-        {
-            printingConfig.PropertySerializers[memberInfo] = serializer;
-        }
-
-        return printingConfig;
+        return printingConfig.AddPropertySerializer(memberInfo, serializer);
     }
-    
 }

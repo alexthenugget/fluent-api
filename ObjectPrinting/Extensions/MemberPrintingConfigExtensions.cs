@@ -1,7 +1,8 @@
-﻿namespace ObjectPrinting.Tests;
+﻿namespace ObjectPrinting;
 
-public static class TypePrintingConfigExtensions
+public static class MemberPrintingConfigExtensions
 {
+    
     public static PrintingConfig<TOwner> Trim<TOwner>(
         this MemberPrintingConfig<TOwner, string> config,
         int length)

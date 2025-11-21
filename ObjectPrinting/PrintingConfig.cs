@@ -11,11 +11,52 @@ namespace ObjectPrinting
 {
     public class PrintingConfig<TOwner>
     {
-        private readonly HashSet<Type> excludedTypes = new HashSet<Type>();
-        private readonly HashSet<MemberInfo> excludedProperties = new HashSet<MemberInfo>();
-        internal readonly Dictionary<Type, Delegate> TypeSerializers = new Dictionary<Type, Delegate>();
-        internal readonly Dictionary<MemberInfo, Delegate> PropertySerializers = new Dictionary<MemberInfo, Delegate>();
-        private readonly Dictionary<Type, CultureInfo> typeCultures = new Dictionary<Type, CultureInfo>();
+        private static readonly HashSet<Type> FinalTypes = new HashSet<Type>
+        {
+            typeof(int), typeof(double), typeof(float), typeof(string),
+            typeof(DateTime), typeof(TimeSpan), typeof(Guid)
+        };
+        
+        private readonly HashSet<Type> excludedTypes;
+        private readonly HashSet<MemberInfo> excludedProperties;
+        internal readonly Dictionary<Type, Delegate> TypeSerializers;
+        internal readonly Dictionary<MemberInfo, Delegate> PropertySerializers;
+        private readonly Dictionary<Type, CultureInfo> typeCultures;
+        
+        public PrintingConfig()
+        {
+            excludedTypes = new HashSet<Type>();
+            excludedProperties = new HashSet<MemberInfo>();
+            TypeSerializers = new Dictionary<Type, Delegate>();
+            PropertySerializers = new Dictionary<MemberInfo, Delegate>();
+            typeCultures = new Dictionary<Type, CultureInfo>();
+        }
+        
+        private PrintingConfig(PrintingConfig<TOwner> parent)
+        {
+            excludedTypes = new HashSet<Type>(parent.excludedTypes);
+            excludedProperties = new HashSet<MemberInfo>(parent.excludedProperties);
+            TypeSerializers = new Dictionary<Type, Delegate>(parent.TypeSerializers);
+            PropertySerializers = new Dictionary<MemberInfo, Delegate>(parent.PropertySerializers);
+            typeCultures = new Dictionary<Type, CultureInfo>(parent.typeCultures);
+        }
+        
+        private string PrintCollection(IEnumerable collection, int nestingLevel, List<object> parents)
+        {
+            var sb = new StringBuilder();
+            var type = collection.GetType();
+    
+            sb.AppendLine(type.Name);
+    
+            var indentation = new string('\t', nestingLevel + 1);
+    
+            foreach (var item in collection)
+            {
+                sb.Append(indentation + PrintToString(item, nestingLevel + 1, parents));
+            }
+    
+            return sb.ToString();
+        }
         
         private static MemberInfo GetMemberInfo<TPropType>(Expression<Func<TOwner, TPropType>> expression)
         {
@@ -31,14 +72,16 @@ namespace ObjectPrinting
         
         public PrintingConfig<TOwner> ExcludingType<TType>()
         {
-            excludedTypes.Add(typeof(TType));
-            return this;
+            var newConfig = new PrintingConfig<TOwner>(this);
+            newConfig.excludedTypes.Add(typeof(TType));
+            return newConfig;
         }
         
         public PrintingConfig<TOwner> ExcludingProperty<TPropType>(Expression<Func<TOwner, TPropType>> expression)
         {
-            excludedProperties.Add(GetMemberInfo(expression));
-            return this;
+            var newConfig = new PrintingConfig<TOwner>(this);
+            newConfig.excludedProperties.Add(GetMemberInfo(expression));
+            return newConfig;
         }
         
         public MemberPrintingConfig<TOwner, TType> Printing<TType>()
@@ -48,8 +91,9 @@ namespace ObjectPrinting
         
         public PrintingConfig<TOwner> Printing<TType>(CultureInfo culture)
         {
-            typeCultures[typeof(TType)] = culture;
-            return this;
+            var newConfig = new PrintingConfig<TOwner>(this);
+            newConfig.typeCultures[typeof(TType)] = culture;
+            return newConfig;
         }
         
         public MemberPrintingConfig<TOwner, TPropType> Printing<TPropType>(Expression<Func<TOwner, TPropType>> expression)
@@ -57,25 +101,38 @@ namespace ObjectPrinting
             return new MemberPrintingConfig<TOwner, TPropType>(this, GetMemberInfo(expression));
         }
         
-        public string PrintToString(TOwner obj)
+        internal PrintingConfig<TOwner> AddTypeSerializer<TType>(Delegate serializer)
         {
-            return PrintToString(obj, 0, new List<object>());
+            var newConfig = new PrintingConfig<TOwner>(this);
+            newConfig.TypeSerializers[typeof(TType)] = serializer;
+            return newConfig;
+        }
+
+        internal PrintingConfig<TOwner> AddPropertySerializer(MemberInfo memberInfo, Delegate serializer)
+        {
+            var newConfig = new PrintingConfig<TOwner>(this);
+            newConfig.PropertySerializers[memberInfo] = serializer;
+            return newConfig;
         }
         
-        private string PrintToString(object obj, int nestingLevel, List<object> parents)
+        public string PrintToString(TOwner obj)
         {
-            //TODO apply configurations
+            return PrintToString(obj, 0);
+        }
+        
+        private string PrintToString(object obj, int nestingLevel, List<object> parents = null)
+        {
             if (obj == null)
                 return "null" + Environment.NewLine;
-            if (typeCultures.TryGetValue(obj.GetType(), out var culture) && obj is IFormattable formattable)
+            
+            var type = obj.GetType();
+            
+            parents ??= new List<object>();
+            
+            if (typeCultures.TryGetValue(type, out var culture) && obj is IFormattable formattable)
                 return formattable.ToString(null, culture) + Environment.NewLine;
             
-            var finalTypes = new[]
-            {
-                typeof(int), typeof(double), typeof(float), typeof(string),
-                typeof(DateTime), typeof(TimeSpan), typeof(Guid)
-            };
-            if (finalTypes.Contains(obj.GetType()))
+            if (FinalTypes.Contains(type))
                 return obj + Environment.NewLine;
             
             foreach (var parent in parents)
@@ -85,46 +142,40 @@ namespace ObjectPrinting
             }
             var newParents = new List<object>(parents) { obj };
 
-            if (obj is IEnumerable enumerable)
+            if (obj is IEnumerable collection)
             {
-                var identationCol = new string('\t', nestingLevel + 1);
-                var sbCol = new StringBuilder();
-                var typeCol = obj.GetType();
-                sbCol.AppendLine(typeCol.Name);
-                foreach (var item in enumerable)
-                {
-                    sbCol.Append(identationCol + 
-                                        PrintToString(item, nestingLevel + 1, newParents));
-                }
-                return sbCol.ToString();
+                return PrintCollection(collection, nestingLevel, newParents);
             }
             
             var identation = new string('\t', nestingLevel + 1);
             var sb = new StringBuilder();
-            var type = obj.GetType();
             sb.AppendLine(type.Name);
             foreach (var memberInfo in type.GetMembers(BindingFlags.Public | BindingFlags.Instance)
                          .Where(m => m.MemberType == MemberTypes.Field || m.MemberType == MemberTypes.Property))
             {
                 var memberType = memberInfo.GetMemberType();
                 var memberValue = memberInfo.GetValue(obj);
-                if (excludedTypes.Contains(memberType))
-                    continue;
                 
-                if (excludedProperties.Contains(memberInfo))
+                if (excludedTypes.Contains(memberType) || excludedProperties.Contains(memberInfo))
                     continue;
                 
                 if (PropertySerializers.TryGetValue(memberInfo, out var propSerializer))
                 {
-                    sb.Append(identation + memberInfo.Name + " = " + 
-                              propSerializer.DynamicInvoke(memberValue) + Environment.NewLine);
+                    if (memberValue == null)
+                        sb.Append(identation + memberInfo.Name + " = null" + Environment.NewLine);
+                    else
+                        sb.Append(identation + memberInfo.Name + " = " + 
+                                  propSerializer.DynamicInvoke(memberValue) + Environment.NewLine);
                     continue;
                 }
                 
                 if (TypeSerializers.TryGetValue(memberType, out var typeSerializer))
                 {
-                    sb.Append(identation + memberInfo.Name + " = " + typeSerializer
-                        .DynamicInvoke(memberValue) + Environment.NewLine);
+                    if (memberValue == null)
+                        sb.Append(identation + memberInfo.Name + " = null" + Environment.NewLine);
+                    else
+                        sb.Append(identation + memberInfo.Name + " = " + typeSerializer
+                            .DynamicInvoke(memberValue) + Environment.NewLine);
                     continue;
                 }
                 
