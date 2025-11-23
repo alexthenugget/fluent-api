@@ -115,12 +115,24 @@ namespace ObjectPrinting
             return newConfig;
         }
         
-        public string PrintToString(TOwner obj)
+        private bool TrySerializeMember(MemberInfo memberInfo, Type memberType, object memberValue, string indentation, StringBuilder sb)
         {
-            return PrintToString(obj, 0);
+            if (!PropertySerializers.TryGetValue(memberInfo, out var serializer) &&
+                !TypeSerializers.TryGetValue(memberType, out serializer))
+                return false;
+            
+            var valueToPrint = memberValue == null ? "null" : serializer.DynamicInvoke(memberValue);
+            
+            sb.Append(indentation + memberInfo.Name + " = " + valueToPrint + Environment.NewLine);
+            return true;
         }
         
-        private string PrintToString(object obj, int nestingLevel, List<object> parents = null)
+        public string PrintToString(TOwner obj, int initialNestingLevel = 0)
+        {
+            return PrintToString(obj, initialNestingLevel, null);
+        }
+        
+        private string PrintToString(object obj, int nestingLevel, List<object> parents)
         {
             if (obj == null)
                 return "null" + Environment.NewLine;
@@ -159,25 +171,8 @@ namespace ObjectPrinting
                 if (excludedTypes.Contains(memberType) || excludedProperties.Contains(memberInfo))
                     continue;
                 
-                if (PropertySerializers.TryGetValue(memberInfo, out var propSerializer))
-                {
-                    if (memberValue == null)
-                        sb.Append(identation + memberInfo.Name + " = null" + Environment.NewLine);
-                    else
-                        sb.Append(identation + memberInfo.Name + " = " + 
-                                  propSerializer.DynamicInvoke(memberValue) + Environment.NewLine);
+                if (TrySerializeMember(memberInfo, memberType, memberValue, identation, sb))
                     continue;
-                }
-                
-                if (TypeSerializers.TryGetValue(memberType, out var typeSerializer))
-                {
-                    if (memberValue == null)
-                        sb.Append(identation + memberInfo.Name + " = null" + Environment.NewLine);
-                    else
-                        sb.Append(identation + memberInfo.Name + " = " + typeSerializer
-                            .DynamicInvoke(memberValue) + Environment.NewLine);
-                    continue;
-                }
                 
                 sb.Append(identation + memberInfo.Name + " = " +
                           PrintToString(memberValue, nestingLevel + 1, newParents));
